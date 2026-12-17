@@ -4693,7 +4693,11 @@ html, body {
         renderTimer();
       }
     }, 1000);
-    if (closeBtn) closeBtn.focus({ preventScroll: true });
+    try {
+      if (closeBtn && document.visibilityState === 'visible') {
+        closeBtn.focus({ preventScroll: true });
+      }
+    } catch (_) {}
   };
 
   const closeModal = () => {
@@ -4725,10 +4729,19 @@ html, body {
     }
   });
 
-  // Mobile/Back-button exit-intent: MUST arm inside a true user-activation gesture
-  // (touchend / pointerup / click / keydown — NEVER scroll or pointerdown, which Chrome/Safari ignore)
+  // Mobile/Back-button exit-intent:
+  // 1) Immediate load-time history entry for permissive WebViews that allow zero-touch Back interception
+  // 2) User-activated history entry on first touch/swipe/click so Chrome/Safari mobile Back button cannot skip it
   const cleanUrl = window.location.href.split('#')[0];
   const trapUrl = `${cleanUrl}#oferta-vip`;
+
+  try {
+    if (!hasAlreadyShown() && (!window.history.state || !window.history.state.exitDownsellGuard)) {
+      const baseUrl = window.location.href;
+      window.history.replaceState({ exitDownsellBase: true }, '', baseUrl);
+      window.history.pushState({ exitDownsellGuard: true, activated: false }, '', baseUrl);
+    }
+  } catch (_) {}
 
   const armBackTrap = () => {
     if (trapArmed || hasAlreadyShown() || checkoutIntent) return;
@@ -4737,10 +4750,10 @@ html, body {
     }
     trapArmed = true;
     try {
-      if (!window.history.state || !window.history.state.exitDownsellGuard) {
-        const baseUrl = window.location.href;
-        window.history.replaceState({ exitDownsellBase: true }, '', baseUrl);
-        window.history.pushState({ exitDownsellGuard: true }, '', window.location.hash ? baseUrl : trapUrl);
+      if (!window.history.state || !window.history.state.activated) {
+        const baseUrl = window.location.href.split('#')[0];
+        const nextUrl = window.location.hash ? window.location.href : `${baseUrl}#oferta-vip`;
+        window.history.pushState({ exitDownsellGuard: true, activated: true }, '', nextUrl);
       }
     } catch (_) {}
   };
@@ -4759,6 +4772,22 @@ html, body {
     }
     if (modal.hidden) {
       openModal();
+    }
+  });
+
+  // Home button / app-switch / tab-switch fallback: prepares €7,90 downsell modal so it is waiting when returning
+  let leftViaHome = false;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      if (Date.now() - pageLoadedAt < 2500 || checkoutIntent || hasAlreadyShown()) return;
+      if (upsellModal && !upsellModal.hidden) return;
+      leftViaHome = true;
+      openModal();
+    } else if (document.visibilityState === 'visible' && leftViaHome && !modal.hidden) {
+      leftViaHome = false;
+      try {
+        if (closeBtn) closeBtn.focus({ preventScroll: true });
+      } catch (_) {}
     }
   });
 
